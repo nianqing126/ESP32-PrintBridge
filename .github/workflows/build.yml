@@ -11,16 +11,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install ESP-IDF v5.5.3
-        uses: espressif/setup-esp-idf@v2
-        with:
-          version: 'v5.5.3'
-
       - name: Generate embedded web.gz
         run: python3 package.py
 
-      - name: Build firmware (esp32s3)
-        run: idf.py -DIDF_TARGET=esp32s3 build
+      - name: Build firmware (esp32s3, ESP-IDF v5.5.3)
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.3
+          target: esp32s3
+          command: idf.py build
 
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
