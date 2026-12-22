@@ -25,6 +25,7 @@ const char *printer_name(void){
   case DRIVER_HP1020:return "HP LaserJet 1020 Plus";
   case DRIVER_HP1018:return "HP LaserJet 1018";
   case DRIVER_HP1022:return "HP LaserJet 1022";
+  case DRIVER_HP1010:return "HP LaserJet 1010";
   default:return "PrintBridge USB Printer";
  }
 }

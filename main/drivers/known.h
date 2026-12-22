@@ -17,7 +17,7 @@ static const known_model_t
  km_hp1020={"惠普 HP","LaserJet 1020 / 1020 Plus","ZjStream",MODEL_SUPPORTED,"1020"},
  km_hp1018={"惠普 HP","LaserJet 1018","ZjStream",MODEL_SUPPORTED,"1018"},
  km_hp1022={"惠普 HP","LaserJet 1022 / 1022n / 1022nw","ZjStream",MODEL_SUPPORTED,"1022"},
- km_hp1010={"惠普 HP","LaserJet 1010","ZjStream（待核实）",MODEL_LATER,"1010"},
+ km_hp1010={"惠普 HP","LaserJet 1010","FastRaster",MODEL_SUPPORTED,"1010"},
  km_hp1005={"惠普 HP","LaserJet 1005","ZjStream",MODEL_LATER,"LaserJet 1005|LJ 1005"},
  km_hpp1005={"惠普 HP","LaserJet P1005","XQX",MODEL_PLANNED,"P1005"},
  km_hpp1006={"惠普 HP","LaserJet P1006","XQX",MODEL_PLANNED,"P1006"},

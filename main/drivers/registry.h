@@ -7,7 +7,7 @@
 // A driver entry is one printable model family. Models that share the same
 // ZjStream encoder are still listed separately when they need their own runtime
 // firmware file (HP 1018 vs 1020) or no firmware at all (HP 1022).
-typedef enum { DRIVER_NONE, DRIVER_HP1018, DRIVER_HP1020, DRIVER_HP1022 } driver_id_t;
+typedef enum { DRIVER_NONE, DRIVER_HP1018, DRIVER_HP1020, DRIVER_HP1022, DRIVER_HP1010 } driver_id_t;
 typedef struct {
  driver_id_t id;
  const char *key;      // API id used by the web page
@@ -30,6 +30,7 @@ static const driver_entry_t driver_table[]={
   "hp_laserjet_1020.fw.gz",128999,
   {0x9a,0x6d,0x03,0xc8,0x58,0xd9,0xcf,0x64,0xba,0x86,0xfd,0xbe,0x6c,0xf0,0xbe,0xec,0x12,0x97,0xd2,0xe4,0x5e,0x60,0x61,0x62,0xb1,0x9f,0x38,0x57,0xef,0xae,0x4f,0xf4}},
  {DRIVER_HP1022,"hp1022","惠普 HP","LaserJet 1022 / 1022n / 1022nw","03f0:2c17",false,"","",0,{0}},
+ {DRIVER_HP1010,"hp1010","惠普 HP","LaserJet 1010","03f0:0c17",false,"","",0,{0}},
 };
 #define DRIVER_COUNT (sizeof driver_table/sizeof driver_table[0])
 static const struct { uint16_t vid,pid; driver_id_t id; } driver_usb[]={
@@ -38,6 +39,7 @@ static const struct { uint16_t vid,pid; driver_id_t id; } driver_usb[]={
  {0x03f0,0x2c17,DRIVER_HP1022}, // HP LaserJet 1022
  {0x03f0,0x2d17,DRIVER_HP1022}, // HP LaserJet 1022n
  {0x03f0,0x3017,DRIVER_HP1022}, // HP LaserJet 1022nw
+ {0x03f0,0x0c17,DRIVER_HP1010}, // HP LaserJet 1010
 };
 static inline driver_id_t driver_for(uint16_t vid,uint16_t pid){
  for(unsigned i=0;i<sizeof driver_usb/sizeof driver_usb[0];i++)

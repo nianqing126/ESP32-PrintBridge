@@ -1,0 +1,35 @@
+name: ESP-IDF Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ESP-IDF v5.5.3
+        uses: espressif/setup-esp-idf@v2
+        with:
+          version: 'v5.5.3'
+
+      - name: Generate embedded web.gz
+        run: python3 package.py
+
+      - name: Build firmware (esp32s3)
+        run: idf.py -DIDF_TARGET=esp32s3 build
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: printbridge-hp1010-firmware
+          path: |
+            build/*.bin
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/flash_args
+            build/flash_project_args
+          if-no-files-found: error

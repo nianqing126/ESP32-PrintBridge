@@ -152,7 +152,7 @@ static bool page(Page *p,void *ctx,Reader read,bool apple){
  return true;
 }
 // emit takes ownership, including on USB failure
-int raster(void *ctx,Reader read,bool (*emit)(U*,size_t)){
+int raster_hp1020(void *ctx,Reader read,bool (*emit)(U*,size_t)){
  U sig[12];if(read(ctx,sig,4)!=1)return -1;
  bool apple=!memcmp(sig,"UNIR",4);unsigned count=0;
  if(apple){
