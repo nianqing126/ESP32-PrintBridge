@@ -382,7 +382,7 @@ bool start_ipp(void){
  for(int i=0;i<2;i++)
   if(xTaskCreatePinnedToCore(worker,"ipp",8192,(void*)(intptr_t)fd,3,NULL,1)==pdPASS)workers++;
  if(!workers||mdns_init()!=ESP_OK)return false;
- mdns_hostname_set("hp1020-s3");mdns_instance_name_set(NAME);
+ mdns_hostname_set("printbridge-s3");mdns_instance_name_set(NAME);
  return true;
 }
 void advertise(bool enabled){

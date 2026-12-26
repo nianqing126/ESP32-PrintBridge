@@ -14,7 +14,7 @@ static char pin[12],hotkey[16],apname[28];
 #define PB_FIXED_HOTKEY "12345678"
 #endif
 #ifndef PB_FIXED_APNAME
-#define PB_FIXED_APNAME "HP1020-Setup"
+#define PB_FIXED_APNAME "PrintBridge-Setup"
 #endif
 static void credentials(void){
  nvs_handle_t h;
@@ -30,7 +30,7 @@ static void credentials(void){
  nvs_close(h);
  for(int i=0;i<7;i++)snprintf(hotkey+i*2,3,"%02x",token[i]);
  for(int i=0;i<5;i++)snprintf(pin+i*2,3,"%02x",token[7+i]);
- snprintf(apname,sizeof apname,"HP1020-%02X%02X",token[12],token[13]);
+ snprintf(apname,sizeof apname,"PrintBridge-%02X%02X",token[12],token[13]);
  if(PB_FIXED_PIN[0])snprintf(pin,sizeof pin,"%s",PB_FIXED_PIN);
  if(PB_FIXED_HOTKEY[0])snprintf(hotkey,sizeof hotkey,"%s",PB_FIXED_HOTKEY);
  if(PB_FIXED_APNAME[0])snprintf(apname,sizeof apname,"%s",PB_FIXED_APNAME);
