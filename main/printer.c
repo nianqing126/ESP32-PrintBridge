@@ -168,7 +168,7 @@ static int init_device(int a){
  }
  ep=bo;
  if(!ep){stage("未找到标准 USB 打印接口或输出端点");return WRONG;}
- iface=device.iface=bi;alt=ba;device.proto=bp;device.out=bo;device.in=bin;
+ iface=device.iface=bi;alt=ba;device.alt=ba;device.proto=bp;device.out=bo;device.in=bin;
  ESP_LOGI("USB","iface=%d alt=%d proto=%d bulkOut=0x%02x bulkIn=0x%02x score=%d",iface,alt,device.proto,device.out,device.in,best);
  stage("申请打印接口");
  if(usb_host_interface_claim(cl,dev,iface,alt)!=ESP_OK)return FAIL;
@@ -176,6 +176,21 @@ static int init_device(int a){
  stage("分配 USB 缓冲区");
  if(usb_host_transfer_alloc(4096,0,&x)!=ESP_OK)return FAIL;
  x->device_handle=dev;x->callback=complete;
+ // usb_host_interface_claim() only allocates software endpoint objects; it does
+ // NOT send SET_INTERFACE. HPLIP/libusb explicitly calls
+ // libusb_set_interface_alt_setting() to switch the 1010 from its default
+ // alt 0 (7/1/3 IEEE 1284.4 / DOT4) to the RAW bidirectional 7/1/2 setting.
+ // Without this request, bulk OUT data lands in the DOT4 channel and is ignored.
+ stage("切换 USB RAW 通道");
+ memset(x->data_buffer,0,4096);
+ usb_setup_packet_t *s=(void*)x->data_buffer;
+ s->bmRequestType=0x01; // Standard, host-to-device, interface recipient
+ s->bRequest=0x0B;      // SET_INTERFACE
+ s->wValue=(uint16_t)alt;
+ s->wIndex=(uint16_t)iface;
+ s->wLength=0;
+ if(!transfer(true,8)){stage("切换 USB RAW 通道失败");return FAIL;}
+ vTaskDelay(pdMS_TO_TICKS(20));
  stage("读取 IEEE 1284 标识");
  int id=identify();
  if(!supported(&device)){stage("未适配，仅识别，不发送打印数据");return WRONG;}
