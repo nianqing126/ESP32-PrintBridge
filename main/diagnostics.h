@@ -69,6 +69,7 @@ static void diagnostics(cJSON *res,const char *phase,unsigned why){
  cJSON_AddStringToObject(o,"model",d.id.model);
  cJSON_AddStringToObject(o,"commands",d.id.commands);
  cJSON_AddNumberToObject(o,"interface",d.iface);
+ cJSON_AddNumberToObject(o,"altSetting",d.alt);
  cJSON_AddNumberToObject(o,"usbProtocol",d.proto);
  cJSON_AddNumberToObject(o,"bulkOut",d.out);
  cJSON_AddNumberToObject(o,"bulkIn",d.in);

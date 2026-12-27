@@ -32,7 +32,7 @@ const char *printer_name(void){
 static usb_host_client_handle_t cl;
 static usb_device_handle_t dev;
 static usb_transfer_t *x;
-static int addr,iface,ep;
+static int addr,iface,alt,ep;
 static bool done,removed,claimed,pending;
 static QueueHandle_t queue;
 #include "esp_random.h"
@@ -134,20 +134,44 @@ static int init_device(int a){
  ESP_LOGI("USB","%04x:%04x",d->idVendor,d->idProduct);
  device.vendor=d->idVendor;device.product=d->idProduct;stage("读取 USB 接口");
  if(usb_host_get_active_config_descriptor(dev,&cfg)!=ESP_OK)return FAIL;
- for(int i=0;i<cfg->bNumInterfaces&&!ep;i++){
-  int pos=0;const usb_intf_desc_t *it=usb_parse_interface_descriptor(cfg,i,0,&pos);
-  if(!it||it->bInterfaceClass!=7||it->bInterfaceSubClass!=1)continue;
-  for(int k=0;k<it->bNumEndpoints;k++){
-   int off=pos;
-   const usb_ep_desc_t *p=usb_parse_endpoint_descriptor_by_index(it,k,cfg->wTotalLength,&off);
-   if(!p||(p->bmAttributes&3)!=2)continue;
-   if(p->bEndpointAddress&128)device.in=p->bEndpointAddress;
-   else {ep=device.out=p->bEndpointAddress;iface=device.iface=i;device.proto=it->bInterfaceProtocol;}
+ // HP LaserJet 1010 enumerates 7/1/3 (IEEE 1284.4 / DOT4) on alt 0 and
+ // 7/1/2 (RAW bidirectional) on another alternate setting. HPLIP uses RAW
+ // mode (io-mode=1, FD_7_1_2) for the 1010; the Windows "USB Printing
+ // Support" port likewise selects 7/1/2. Sending bare FastRaster on the
+ // 7/1/3 DOT4 channel is ignored by the printer, so scan every interface
+ // and alternate setting and prefer the RAW bidirectional one.
+ int best=-1,bi=-1,ba=-1,bo=0,bin=0,bp=0;
+ const uint8_t *raw=(const uint8_t*)cfg;
+ for(int pos=0;pos+2<=cfg->wTotalLength;){
+  uint8_t len=raw[pos];if(len<2)break;
+  if(raw[pos+1]==0x04&&len>=9){ // USB_DESC_TYPE_INTERFACE
+   const usb_intf_desc_t *it=(const usb_intf_desc_t*)(raw+pos);
+   if(it->bInterfaceClass==7&&it->bInterfaceSubClass==1){
+    uint8_t out=0,in=0;
+    int q=pos+len;
+    for(int k=0;k<it->bNumEndpoints&&q+2<=cfg->wTotalLength;k++){
+     uint8_t elen=raw[q];if(elen<2)break;
+     if(raw[q+1]==0x05&&elen>=7){ // USB_DESC_TYPE_ENDPOINT
+      const usb_ep_desc_t *e=(const usb_ep_desc_t*)(raw+q);
+      if((e->bmAttributes&3)==2){ // bulk
+       if(e->bEndpointAddress&128)in=e->bEndpointAddress;
+       else out=e->bEndpointAddress;
+      }
+     }
+     q+=elen;
+    }
+    int score=out?(it->bInterfaceProtocol==2?300:(it->bInterfaceProtocol==1?200:(it->bInterfaceProtocol==3?100:50))):-1;
+    if(score>best){best=score;bi=it->bInterfaceNumber;ba=it->bAlternateSetting;bo=out;bin=in;bp=it->bInterfaceProtocol;}
+   }
   }
+  pos+=len;
  }
+ ep=bo;
  if(!ep){stage("未找到标准 USB 打印接口或输出端点");return WRONG;}
+ iface=device.iface=bi;alt=ba;device.proto=bp;device.out=bo;device.in=bin;
+ ESP_LOGI("USB","iface=%d alt=%d proto=%d bulkOut=0x%02x bulkIn=0x%02x score=%d",iface,alt,device.proto,device.out,device.in,best);
  stage("申请打印接口");
- if(usb_host_interface_claim(cl,dev,iface,0)!=ESP_OK)return FAIL;
+ if(usb_host_interface_claim(cl,dev,iface,alt)!=ESP_OK)return FAIL;
  claimed=true;
  stage("分配 USB 缓冲区");
  if(usb_host_transfer_alloc(4096,0,&x)!=ESP_OK)return FAIL;
@@ -166,7 +190,7 @@ static bool detach(void){
  }
  if(x){if(usb_host_transfer_free(x)!=ESP_OK)return false;x=NULL;}
  if(usb_host_device_close(cl,dev)!=ESP_OK)return false;
- dev=NULL;removed=false;ep=iface=0;device=(usb_report_t){.iface=-1};
+ dev=NULL;removed=false;ep=iface=alt=0;device=(usb_report_t){.iface=-1};
  stage("已断开，等待重新连接");
  uint8_t addrs[4];int count=0;
  if(usb_host_device_addr_list_fill(4,addrs,&count)==ESP_OK&&count>0)addr=addrs[0];

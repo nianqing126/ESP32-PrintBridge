@@ -9,7 +9,7 @@ typedef struct {
 } printer_id_t;
 typedef struct {
  uint16_t vendor,product;
- int iface,proto,out,in;
+ int iface,alt,proto,out,in;
  printer_id_t id;
  const char *stage;
 } usb_report_t;
