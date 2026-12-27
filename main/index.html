@@ -416,7 +416,7 @@ function urf(){
    if(lit>=2){
     out.push(257-lit);
     for(let k=0;k<lit;k++)out.push(src[start+k]);
-   }else{out.push(0,src[i]);i++}
+   }else{out.push(0,src[start])}
   }
   return out;
  };
