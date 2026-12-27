@@ -94,7 +94,7 @@ static uint32_t get(const U *b){return (uint32_t)b[0]<<24|b[1]<<16|b[2]<<8|b[3];
 static void start_job(Page *p){
     static const char intro[]="\033E" UEL "@PJL JOB\n@PJL SET RESOLUTION=600\n@PJL SET BITSPERPIXEL=1\n"
         "@PJL SET TIMEOUT=900\n@PJL SET PAGEPROTECT=AUTO\n@PJL SET DENSITY=3\n"
-        "@PJL SET RET=MEDIUM\n@PJL ENTER LANGUAGE=PCLXL\n) HP-PCL XL;2;0;Comment\n";
+        "@PJL SET REPRINT=OFF\n@PJL ENTER LANGUAGE=PCLXL\n) HP-PCL XL;2;0;Comment\n";
     out(p,intro,sizeof intro-1);
     out(p,BeginSession,sizeof BeginSession);
     out(p,VUExtn3,sizeof VUExtn3);
@@ -123,7 +123,7 @@ static bool page(Page *p,void *ctx,Reader read,bool apple){
     if(dpi!=300||w<2479||w>2482||r<3506||r>3509)return false;
     if(!apple&&(get(h+280)!=dpi||get(h+396)||get(h+392)!=(w*bits+7)/8||get(h+384)!=(bits==1?1:8)))return false;
     if(bits==24){if(cs!=1&&(apple||cs!=19))return false;}
-    else if((bits!=8&&bits!=1)||(cs!=0&&!ink&&(apple||cs!=18)))return false;
+    else if((bits!=8&&bits!=1)||(cs!=0&&cs!=4&&!ink&&(apple||cs!=18)))return false;
     int unit=(bits+7)/8,bytes=(w*bits+7)/8;
     p->width=4960;p->height=7016;p->stride=624;
     start_page(p);
@@ -174,7 +174,12 @@ static bool page(Page *p,void *ctx,Reader read,bool apple){
         }
     }
     while(p->y<p->height&&!p->failed){memset(p->lines[p->y&1],0,624);line(p);}
-    if(p->band_row>0)send_band(p,p->band_row,p->y-p->band_row);
+    /* HPLIP/macOS always emit full 128-row bands; pad the tail with white. */
+    if(p->band_row>0){
+        memset(p->band+(size_t)p->band_row*p->stride,0,
+               (size_t)(FR_BAND_HEIGHT-p->band_row)*p->stride);
+        send_band(p,FR_BAND_HEIGHT,p->y-p->band_row);
+    }
     if(!p->failed)out(p,EndPage,sizeof EndPage);
     return !p->failed;
 }

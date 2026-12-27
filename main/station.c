@@ -208,7 +208,7 @@ static esp_err_t handler(httpd_req_t *r){
   cJSON_Delete(obj);
   return resp(r,ok?"配置已保存，请等待局域网地址出现":"未能保存网络，请核对名称、密码长度及设备存储空间");
  }
- if(n>320&&!memcmp(data,"\033%-12345X@PJL JOB",17)&&!memcmp(data+n-9,"\033%-12345X",9)){
+ if(n>320&&((!memcmp(data,"\033%-12345X@PJL JOB",17)&&!memcmp(data+n-9,"\033%-12345X",9))||!memcmp(data,"UNIRAST\0",8))){
   unsigned ticket=web_submit(data,n);
   if(ticket){
    char receipt[96];snprintf(receipt,sizeof receipt,"已提交 #%u，请等候 USB 传输完成",ticket);

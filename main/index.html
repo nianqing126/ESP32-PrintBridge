@@ -394,7 +394,65 @@ $('file').onchange=async()=>{
 };
 $('pg').onchange=()=>{if(batch)return;const n=Math.max(1,Math.min(totalPages||1,Number($('pg').value)||1));$('pg').value=n;preview(n,false)};
 $('range').oninput=updatePrintUI;
+function urf(){
+ // Apple URF (UNIRAST\0) for HP1010 FastRaster: A4 300dpi grayscale, PackBits.
+ // The board re-encodes this into FastRaster/DeltaPlus; never send ZjStream to 1010.
+ const W=2480,H=3508,head=new Uint8Array(44);
+ head.set([85,78,73,82,65,83,84,0],0);
+ head[11]=1;
+ const u32=(o,v)=>{head[o]=v>>>24;head[o+1]=v>>>16&255;head[o+2]=v>>>8&255;head[o+3]=v&255};
+ u32(24,W);u32(28,H);u32(32,300);
+ const pb=(src,n)=>{
+  const out=[];let i=0;
+  while(i<n){
+   let run=1;while(i+run<n&&run<128&&src[i+run]===src[i])run++;
+   if(run>=3){out.push(run-1,src[i]);i+=run;continue}
+   const start=i;let lit=0;
+   while(i<n&&lit<128){
+    let k=1;while(i+k<n&&lit+k<128&&src[i+k]===src[i])k++;
+    if(k>=3)break;
+    i+=k;lit+=k;
+   }
+   if(lit>=2){
+    out.push(257-lit);
+    for(let k=0;k<lit;k++)out.push(src[start+k]);
+   }else{out.push(0,src[i]);i++}
+  }
+  return out;
+ };
+ const bayer=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+ const build=bits=>{
+  head[12]=bits;head[13]=0;
+  const chunks=[head.slice()],row=new Uint8Array(bits===8?W:W/8);
+  let total=head.length;
+  for(let y=0;y<H;y+=32){
+   const rows=Math.min(32,H-y),px=ctx.getImageData(0,y,W,rows).data;
+   for(let r=0;r<rows;r++){
+    const j0=r*W*4;
+    if(bits===8){
+     for(let i=0;i<W;i++){const j=j0+i*4;row[i]=(77*px[j]+150*px[j+1]+29*px[j+2])>>8}
+    }else{
+     row.fill(255);
+     const yy=y+r;
+     for(let i=0;i<W;i++){
+      const j=j0+i*4,v=(77*px[j]+150*px[j+1]+29*px[j+2])>>8;
+      if(v<bayer[(yy&3)*4+(i&3)]*16+8)row[i>>3]&=~(128>>(i&7));
+     }
+    }
+    const line=Uint8Array.from([0,...pb(row,row.length)]);
+    chunks.push(line);total+=line.length;
+    if(total>5*1024*1024)return null;
+   }
+  }
+  return {chunks,total};
+ };
+ const res=build(8)||build(1);
+ return res?new Blob(res.chunks):null;
+}
 function raster(){
+ if(lastReport&&lastReport.driver==='hp1010'){
+  const u=urf();if(u)return u;
+ }
  const bits=new Uint8Array(620*7016),m=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
  for(let y=0;y<3508;y+=32){
  const rows=Math.min(32,3508-y),px=ctx.getImageData(0,y,2480,rows).data;

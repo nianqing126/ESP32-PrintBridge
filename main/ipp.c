@@ -16,6 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "identity.h"
 static SemaphoreHandle_t accept_lock;
 extern int status(void),jobs(void);
 extern bool submit(uint8_t*,size_t);
@@ -61,12 +62,34 @@ bool maintenance_begin(void){
 void maintenance_end(void){atomic_flag_clear(&lock);}
 #endif
 static bool ready(void){int s=status();return s==2||s==6;}
+#ifdef ESP_PLATFORM
+typedef struct { const U *p; size_t n,at; } MemReader;
+static int mem_read(void *ctx,U *out,int len){
+ MemReader *m=ctx;
+ if(len<0||m->at+(size_t)len>m->n)return 0;
+ memcpy(out,m->p+m->at,(size_t)len);m->at+=(size_t)len;return 1;
+}
+static unsigned web_ticket;
+static bool web_emit(U *p,size_t n){
+ extern unsigned submit_web_page(U *,size_t);
+ web_ticket=submit_web_page(p,n);
+ if(!web_ticket)free(p);
+ return web_ticket!=0;
+}
+#endif
 unsigned web_submit(U *p,size_t n){
  if(atomic_flag_test_and_set(&lock))return false;
  unsigned ok=0;
 #ifdef ESP_PLATFORM
  extern unsigned submit_web_page(U *,size_t);
- if(!busy)ok=submit_web_page(p,n);
+ if(!busy){
+  usb_report_t r;get_report(&r);
+  if(driver_for(r.vendor,r.product)==DRIVER_HP1010&&n>=12&&!memcmp(p,"UNIRAST\0",8)){
+   web_ticket=0;
+   MemReader m={p,n,0};
+   if(raster(&m,mem_read,web_emit)>0)ok=web_ticket;
+  }else ok=submit_web_page(p,n);
+ }
 #endif
  atomic_flag_clear(&lock);return ok;
 }
