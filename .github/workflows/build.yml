@@ -5,11 +5,22 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Set version for this build
+        id: ver
+        run: |
+          VERSION="2.4.${{ github.run_number }}"
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          sed -i "s/set(PROJECT_VER \"[0-9.]*\")/set(PROJECT_VER \"$VERSION\")/" CMakeLists.txt
+          grep PROJECT_VER CMakeLists.txt
 
       - name: Generate embedded web.gz
         run: python3 package.py
@@ -21,14 +32,41 @@ jobs:
           target: esp32s3
           command: idf.py build
 
+      - name: Sign OTA package
+        env:
+          VERSION: ${{ steps.ver.outputs.VERSION }}
+          OTA_SIGN_KEY: ${{ secrets.OTA_SIGN_KEY }}
+        run: |
+          python3 -m pip install --quiet cryptography
+          printf '%s\n' "$OTA_SIGN_KEY" > /tmp/ota-key.pem
+          python3 sign.py /tmp/ota-key.pem build/hp1020lan.bin "build/PrintBridge-v${VERSION}.ota"
+          rm -f /tmp/ota-key.pem
+          ls -l build/*.ota
+
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
         with:
           name: printbridge-hp1010-firmware
           path: |
             build/*.bin
+            build/*.ota
             build/bootloader/bootloader.bin
             build/partition_table/partition-table.bin
             build/flash_args
             build/flash_project_args
           if-no-files-found: error
+
+      - name: Publish GitHub Release for OTA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.VERSION }}
+        run: |
+          OTA="build/PrintBridge-v${VERSION}.ota"
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" "$OTA" --clobber
+          else
+            gh release create "$VERSION" "$OTA" \
+              --title "PrintBridge v${VERSION}" \
+              --notes "Automated signed OTA build #${{ github.run_number }} (${{ github.sha }})" \
+              --target main
+          fi
