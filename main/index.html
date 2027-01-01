@@ -392,6 +392,7 @@ async function preview(n,quiet){
 }
 $('file').onchange=async()=>{
  if(batch)return;
+ orient=$('orient').value;rot=Number($('rot').value)||0;
  ++ver;const my=ver;
  rendered=false;doc=null;printFiles=[];totalPages=0;$('pages').hidden=true;$('navRow').hidden=true;$('range').value='';
  updatePrintUI();
@@ -421,7 +422,13 @@ $('file').onchange=async()=>{
 $('pg').onchange=()=>{if(batch)return;const n=curPage();$('pg').value=n;preview(n,false)};
 $('prev').onclick=()=>{if(batch||!totalPages)return;const n=Math.max(1,curPage()-1);$('pg').value=n;preview(n,false)};
 $('next').onclick=()=>{if(batch||!totalPages)return;const n=Math.min(totalPages,curPage()+1);$('pg').value=n;preview(n,false)};
-const refreshView=()=>{if(batch)return;if(doc||printFiles.length)preview(curPage(),true);else test()};
+const refreshView=()=>{
+ if(batch)return;
+ orient=$('orient').value;rot=Number($('rot').value)||0;
+ const label='已按'+(orient==='l'?'横向':'纵向')+' A4 · '+(rot?('旋转 '+rot+'°'):'不旋转')+' 重新生成预览，可打印当前页或批量打印。';
+ if(doc||printFiles.length){preview(curPage(),true).then(ok=>{if(ok)say(label)})}
+ else{test();say(label)}
+};
 $('orient').onchange=refreshView;
 $('rot').onchange=refreshView;
 $('range').oninput=updatePrintUI;
