@@ -39,9 +39,9 @@ jobs:
         run: |
           python3 -m pip install --quiet cryptography
           printf '%s\n' "$OTA_SIGN_KEY" > /tmp/ota-key.pem
-          python3 sign.py /tmp/ota-key.pem build/hp1020lan.bin "build/PrintBridge-v${VERSION}.ota"
+          python3 sign.py /tmp/ota-key.pem build/hp1020lan.bin "PrintBridge-v${VERSION}.ota"
           rm -f /tmp/ota-key.pem
-          ls -l build/*.ota
+          ls -l *.ota
 
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
@@ -49,7 +49,7 @@ jobs:
           name: printbridge-hp1010-firmware
           path: |
             build/*.bin
-            build/*.ota
+            *.ota
             build/bootloader/bootloader.bin
             build/partition_table/partition-table.bin
             build/flash_args
@@ -61,7 +61,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.ver.outputs.VERSION }}
         run: |
-          OTA="build/PrintBridge-v${VERSION}.ota"
+          OTA="PrintBridge-v${VERSION}.ota"
           if gh release view "$VERSION" >/dev/null 2>&1; then
             gh release upload "$VERSION" "$OTA" --clobber
           else
