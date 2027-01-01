@@ -248,7 +248,7 @@ static void attrs(Conn *c){
  K("sides-supported","one-sided");K("sides-default","one-sided");
  K("print-color-mode-supported","monochrome");K("print-color-mode-default","monochrome");
  E("print-quality-supported",3);num(c,0x23,"",4);num(c,0x23,"",5);E("print-quality-default",4);
- U dark_range[]={0,0,0,1,0,0,0,100};
+ U dark_range[]={0xFF,0xFF,0xFF,0x9C,0,0,0,100}; /* -100..100 */
  add(c,0x2B,"print-darkness-supported",dark_range,8);I("print-darkness-default",0);
  I("copies-default",1);add(c,0x33,"copies-supported","\0\0\0\1\0\0\0\1",8);
  E("finishings-default",3);E("finishings-supported",3);
