@@ -21,19 +21,8 @@
 #define OUT_DPI 600
 typedef uint8_t U;
 
-/* 4x4 Bayer (default) and 8x8 clustered-dot screen thresholds (from the
-   distance-sorted 45-degree screen used by the HP1010 FastRaster driver). */
+/* 4x4 Bayer ordered dither thresholds (from drivers/hp1020/raster.c). */
 static const U bayer4[16]={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
-static const U cluster8[64]={
-     97, 41, 49,105,217,177,169,209,
-     33,  1,  9, 57,153,249,241,129,
-     89, 25, 17, 65,161,233,225,185,
-    121, 81, 73,113,201,137,145,193,
-    197,181,173,213,101, 45, 53,109,
-    157,229,245,133, 37,  5, 13, 61,
-    165,237,253,189, 93, 29, 21, 69,
-    205,141,149,221,125, 85, 77,117
-};
 
 /* PCL XL command sequences (from HPLIP PrinterCommands.h). */
 static const U BeginSession[] = {
@@ -113,11 +102,6 @@ static void start_job(Page *p){
         "\033E\033%%-12345X@PJL JOB\n@PJL SET RESOLUTION=600\n@PJL SET BITSPERPIXEL=1\n"
         "@PJL SET TIMEOUT=900\n@PJL SET PAGEPROTECT=AUTO\n@PJL SET DENSITY=%u\n"
         "@PJL SET REPRINT=OFF\n",(unsigned)o->density);
-    static const char *ret_names[]={"OFF","LIGHT","MEDIUM","DARK"};
-    int ret=o->ret;
-    /* HP/macOS drivers switch REt off when EconoMode is enabled. */
-    if(ret<0&&o->econo)ret=0;
-    if(ret>=0)n+=snprintf(intro+n,sizeof intro-n,"@PJL SET RET=%s\n",ret_names[ret]);
     if(o->econo)n+=snprintf(intro+n,sizeof intro-n,"@PJL SET ECONOMODE=ON\n");
     n+=snprintf(intro+n,sizeof intro-n,"@PJL ENTER LANGUAGE=PCLXL\n) HP-PCL XL;2;0;Comment\n");
     if(n>0&&n<(int)sizeof intro)out(p,intro,n);
@@ -131,8 +115,6 @@ static inline int pixel_black(int g,int x,int y,const PrintOpts *o){
         g=(g-128)*c/100+128+(o->brightness*4)/5;
         if(g<0)g=0;else if(g>255)g=255;
     }
-    if(o->halftone==1)return g>cluster8[(y&7)*8+(x&7)];
-    if(o->halftone==2)return g>=128;
     return g<8+16*bayer4[(y&3)*4+(x&3)];
 }
 static void start_page(Page *p,int orientation){
@@ -191,7 +173,7 @@ static bool page(Page *p,void *ctx,Reader read,bool apple){
                 int t2=8+16*bayer4[phase*4+2],t3=8+16*bayer4[phase*4+3];
                 if(bits==8){
                     if(w<2480)p->in[w]=ink?0:255;
-                    if(!opts->contrast&&!opts->brightness&&!opts->halftone){
+                    if(!opts->contrast&&!opts->brightness){
                         for(int i=0;i<eff;i++){
                             U *v=p->in+4*i;
                             int a=v[0],b=v[1],c=v[2],e=v[3];

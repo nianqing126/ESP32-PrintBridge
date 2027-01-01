@@ -8,7 +8,7 @@
 static SemaphoreHandle_t opts_lock;
 #endif
 
-static PrintOpts current = {3, 0, -1, 0, 0, 0}; // density=3, econo=off, RET unset, neutral curve, 4x4 Bayer
+static PrintOpts current = {3, 0, 0, 0}; // density=3, econo=off, neutral curve
 static PrintOpts job_override;
 static bool override_valid;
 
@@ -16,10 +16,8 @@ static bool valid(const PrintOpts *o){
     if(!o)return false;
     if(o->density<1||o->density>5)return false;
     if(o->econo>1)return false;
-    if(o->ret<-1||o->ret>3)return false;
     if(o->contrast<-100||o->contrast>100)return false;
     if(o->brightness<-100||o->brightness>100)return false;
-    if(o->halftone>2)return false;
     return true;
 }
 
@@ -29,10 +27,15 @@ void print_opts_load(void){
     nvs_handle_t h;
     if(nvs_open("printbridge",NVS_READONLY,&h)==ESP_OK){
         uint8_t b[8]={0};size_t n=sizeof b;
-        if(nvs_get_blob(h,"popts",b,&n)==ESP_OK&&n==sizeof b&&b[0]==0x50&&b[1]==1){
+        if(nvs_get_blob(h,"popts",b,&n)==ESP_OK&&b[0]==0x50&&(b[1]==2||b[1]==1)){
             PrintOpts o;
-            o.density=b[2];o.econo=b[3];o.ret=(int8_t)b[4]-1;
-            o.contrast=(int8_t)b[5];o.brightness=(int8_t)b[6];o.halftone=b[7];
+            o.density=b[2];o.econo=b[3];
+            if(b[1]==2&&n>=6){
+                o.contrast=(int8_t)b[4];o.brightness=(int8_t)b[5];
+            }else if(n>=7){
+                /* v1 layout: [0x50,1,density,econo,ret+1,contrast,brightness,halftone] */
+                o.contrast=(int8_t)b[5];o.brightness=(int8_t)b[6];
+            }else o=current;
             if(valid(&o))current=o;
         }
         nvs_close(h);
@@ -54,8 +57,8 @@ static void opts_give(void){
 static bool save(const PrintOpts *o){
     if(!valid(o))return false;
 #ifdef ESP_PLATFORM
-    uint8_t b[8]={0x50,1,o->density,o->econo,(uint8_t)(o->ret+1),
-                  (uint8_t)o->contrast,(uint8_t)o->brightness,o->halftone};
+    uint8_t b[6]={0x50,2,o->density,o->econo,
+                  (uint8_t)o->contrast,(uint8_t)o->brightness};
     nvs_handle_t h;
     if(nvs_open("printbridge",NVS_READWRITE,&h)!=ESP_OK)return false;
     esp_err_t e=nvs_set_blob(h,"popts",b,sizeof b);
@@ -70,7 +73,7 @@ static bool save(const PrintOpts *o){
 }
 
 bool print_opts_set(const PrintOpts *o){return save(o);}
-void print_opts_reset(void){PrintOpts d={3,0,-1,0,0,0};save(&d);}
+void print_opts_reset(void){PrintOpts d={3,0,0,0};save(&d);}
 
 const PrintOpts *print_opts_get(void){return &current;}
 

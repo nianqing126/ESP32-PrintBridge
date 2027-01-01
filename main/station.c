@@ -176,10 +176,8 @@ static esp_err_t handler(httpd_req_t *r){
     PrintOpts p=*print_opts_get();cJSON *v;
     if((v=cJSON_GetObjectItem(o,"density"))&&cJSON_IsNumber(v))p.density=(uint8_t)v->valueint;
     if((v=cJSON_GetObjectItem(o,"econo")))p.econo=(cJSON_IsTrue(v)||(cJSON_IsNumber(v)&&v->valuedouble!=0))?1:0;
-    if((v=cJSON_GetObjectItem(o,"ret"))&&cJSON_IsNumber(v))p.ret=(int8_t)v->valueint;
     if((v=cJSON_GetObjectItem(o,"contrast"))&&cJSON_IsNumber(v))p.contrast=(int8_t)v->valueint;
     if((v=cJSON_GetObjectItem(o,"brightness"))&&cJSON_IsNumber(v))p.brightness=(int8_t)v->valueint;
-    if((v=cJSON_GetObjectItem(o,"halftone"))&&cJSON_IsNumber(v))p.halftone=(uint8_t)v->valueint;
     ok=print_opts_set(&p);
     cJSON_Delete(o);
    }
@@ -189,10 +187,8 @@ static esp_err_t handler(httpd_req_t *r){
   cJSON_AddBoolToObject(res,"ok",ok);
   cJSON_AddNumberToObject(res,"density",p->density);
   cJSON_AddBoolToObject(res,"econo",p->econo);
-  cJSON_AddNumberToObject(res,"ret",p->ret);
   cJSON_AddNumberToObject(res,"contrast",p->contrast);
   cJSON_AddNumberToObject(res,"brightness",p->brightness);
-  cJSON_AddNumberToObject(res,"halftone",p->halftone);
   return json_reply(r,res);
  }
  if(!strcmp(r->uri,"/state"))return report(r,from_ap(r));

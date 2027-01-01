@@ -263,10 +263,8 @@ static esp_err_t report(httpd_req_t *r,bool hotspot){
   cJSON *po=cJSON_AddObjectToObject(res,"printOpts");
   cJSON_AddNumberToObject(po,"density",o->density);
   cJSON_AddBoolToObject(po,"econo",o->econo);
-  cJSON_AddNumberToObject(po,"ret",o->ret);
   cJSON_AddNumberToObject(po,"contrast",o->contrast);
   cJSON_AddNumberToObject(po,"brightness",o->brightness);
-  cJSON_AddNumberToObject(po,"halftone",o->halftone);
  }
  cJSON_AddNumberToObject(res,"elapsed",seconds()-start_sec);
  cJSON_AddNumberToObject(res,"reason",reason);

@@ -71,12 +71,10 @@ label.chk span{flex:1}
 <small>保存后对网页文件打印与手机 AirPrint 均生效，重启保留；手机若自带浓度/质量设置，以手机本次设置为准。仅 HP LaserJet 1010 适用。</small>
 <div class="row3"><label>打印浓度<select id="oDensity"><option value="1">1 最淡</option><option value="2">2 较淡</option><option value="3">3 默认</option><option value="4">4 较浓</option><option value="5">5 最浓</option></select></label>
 <label>省墨模式<select id="oEconomo"><option value="0">关闭</option><option value="1">开启（省约 50% 碳粉）</option></select></label></div>
-<div class="row3"><label>REt 边缘增强<select id="oRet"><option value="-1">不修改（默认）</option><option value="0">OFF</option><option value="1">LIGHT</option><option value="2">MEDIUM</option><option value="3">DARK</option></select></label>
-<label>网点模式<select id="oHalf"><option value="0">4×4 有序抖动（默认）</option><option value="1">8×8 聚点（照片更平滑）</option><option value="2">纯阈值（文字更锐利）</option></select></label></div>
 <div class="row3"><label>对比度：<span id="oContrastVal">0</span><input type="range" id="oContrast" min="-100" max="100" step="5" value="0"></label>
 <label>亮度：<span id="oBrightVal">0</span><input type="range" id="oBright" min="-100" max="100" step="5" value="0"></label></div>
 <div class="row2"><button id="optsSave">保存参数</button><button id="optsReset">恢复默认</button></div>
-<small id="optsMsg" role="status">对比度与亮度在预览中同步显示；网点效果以实际打印为准。</small>
+<small id="optsMsg" role="status">对比度与亮度在预览中同步显示；浓度与省墨以实际打印为准。</small>
 </section>
 <section><details><summary>设备识别与启动诊断</summary>
 <b id="device"></b><p id="stage"></p>
@@ -139,10 +137,9 @@ function updateOptLabels(){$('oContrastVal').textContent=$('oContrast').value;$(
 function applyOpts(o){
  if(!o)return;
  $('oDensity').value=o.density;$('oEconomo').value=o.econo?'1':'0';
- $('oRet').value=o.ret;$('oHalf').value=o.halftone;
  $('oContrast').value=o.contrast;$('oBright').value=o.brightness;updateOptLabels();
 }
-function readOpts(){return JSON.stringify({density:Number($('oDensity').value),econo:Number($('oEconomo').value),ret:Number($('oRet').value),halftone:Number($('oHalf').value),contrast:Number($('oContrast').value),brightness:Number($('oBright').value)})}
+function readOpts(){return JSON.stringify({density:Number($('oDensity').value),econo:Number($('oEconomo').value),contrast:Number($('oContrast').value),brightness:Number($('oBright').value)})}
 /*PANEL*/
 const supportBox=$('supportBox');
 $('supportOpen').onclick=()=>{
@@ -463,7 +460,7 @@ const refreshView=()=>{
 };
 $('rot').onchange=refreshView;
 $('range').oninput=updatePrintUI;
-for(const id of ['oDensity','oEconomo','oRet','oHalf','oContrast','oBright']){
+for(const id of ['oDensity','oEconomo','oContrast','oBright']){
  $(id).onchange=()=>{optsDirty=true;updateOptLabels()};
  if(id==='oContrast'||id==='oBright')$(id).oninput=updateOptLabels;
 }
