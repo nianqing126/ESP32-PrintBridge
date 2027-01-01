@@ -18,6 +18,8 @@ label.chk span{flex:1}
 #pages input{padding:7px 9px;margin:0;width:64px;text-align:center}
 #pages input#range{width:180px;text-align:left}
 .row2{display:flex;gap:8px}.row2 button{flex:1}
+.row3{display:flex;gap:8px}.row3 label{flex:1;font-size:14px;color:#546776}.row3 select{margin:4px 0 0}
+.navRow{justify-content:space-between;margin:0 0 8px}.navRow button{width:auto;flex:none;padding:8px 14px;margin:0;background:#e7eff4;color:#153949}.navRow span{font-size:14px;color:#546776}
 #stop{background:#8d3b2b}
 #dlMask{position:fixed;inset:0;z-index:99;background:rgba(9,26,36,.48);display:flex;align-items:center;justify-content:center;padding:22px}
 #dlMask[hidden]{display:none}
@@ -55,9 +57,12 @@ label.chk span{flex:1}
 <input type="file" id="plugin" accept=".plugin,.fw,.gz"><button id="import1020">校验并保存官方驱动</button><p id="result" role="status"></p>
 <p class="hint" id="licHint"><a href="https://developers.hp.com/hp-linux-imaging-and-printing/binary_plugin.html" target="_blank" rel="noopener">HP 插件许可说明</a> · 驱动文件由设备直接从官方源获取，校验通过后保存，不随固件分发</p></section>
 <section><h3>网页打印</h3><small>A4 · 黑白 · 文件仅在当前浏览器中转换；PDF 与多张图片可按页批量打印</small>
-<input type="file" id="file" accept="image/jpeg,image/png,application/pdf" multiple><div id="pages" hidden><span>第 <input type="number" id="pg" value="1" min="1"> / <span id="total"></span> 页</span><span id="rangeWrap"> · 范围 <input id="range" placeholder="留空=全部，如 1-3,5" autocapitalize="off" autocorrect="off" spellcheck="false"></span></div>
+<input type="file" id="file" accept="image/jpeg,image/png,application/pdf" multiple>
+<div class="row3"><label>纸张方向<select id="orient"><option value="p">纵向 A4</option><option value="l">横向 A4</option></select></label><label>内容旋转<select id="rot"><option value="0">不旋转</option><option value="90">顺时针 90°</option><option value="180">180°</option><option value="270">逆时针 90°</option></select></label></div>
+<div id="pages" hidden><span>第 <input type="number" id="pg" value="1" min="1"> / <span id="total"></span> 页</span><span id="rangeWrap"> · 范围 <input id="range" placeholder="留空=全部，如 1-3,5" autocapitalize="off" autocorrect="off" spellcheck="false"></span></div>
 <button id="test">预览测试页</button>
 <canvas id="paper" width="2480" height="3508"></canvas>
+<div class="row navRow" id="navRow" hidden><button id="prev" class="nav">上一页</button><span id="navInfo"></span><button id="next" class="nav">下一页</button></div>
 <div class="row2"><button disabled id="go">打印当前页</button><button disabled id="goAll" hidden>批量打印</button></div>
 <button id="stop" hidden>停止后续页面</button><div id="msg" role="status"></div></section>
 <section><details><summary>设备识别与启动诊断</summary>
@@ -285,8 +290,18 @@ $('save').onclick=async()=>{
 };
 
 const can=$('paper'),ctx=can.getContext('2d',{willReadFrequently:true});
-let printFiles=[],totalPages=0,batch=null;
-function clear(){ctx.fillStyle='white';ctx.fillRect(0,0,2480,3508);ctx.fillStyle='#111'}
+let printFiles=[],totalPages=0,batch=null,orient='p',rot=0;
+function dims(){return orient==='l'?{W:3508,H:2480}:{W:2480,H:3508}}
+function outDims(){const {W,H}=dims();return rot===90||rot===270?{W:H,H:W}:{W,H}}
+function rotateCanvas(src,deg){
+ if(!deg)return src;
+ const {W,H}=outDims(),dst=document.createElement('canvas');dst.width=W;dst.height=H;
+ const c=dst.getContext('2d',{willReadFrequently:true});c.fillStyle='#fff';c.fillRect(0,0,W,H);
+ c.translate(W/2,H/2);c.rotate(deg*Math.PI/180);c.drawImage(src,-src.width/2,-src.height/2);
+ return dst;
+}
+function clear(){const {W,H}=outDims();if(can.width!==W)can.width=W;if(can.height!==H)can.height=H;ctx.fillStyle='white';ctx.fillRect(0,0,W,H);ctx.fillStyle='#111'}
+function curPage(){return Math.max(1,Math.min(totalPages||1,Number($('pg').value)||1))}
 function sleep(ms){return new Promise(r=>setTimeout(r,ms))}
 function isPdf(f){return !!f&&(f.type==='application/pdf'||/\.pdf$/i.test(f.name))}
 function parseRange(text,total){
@@ -307,14 +322,19 @@ function parseRange(text,total){
 function printerReady(){return !!lastState&&!lastState.native_busy&&[2,6].includes(lastState.state)&&!!ok}
 function updatePrintUI(){
  if(!$('goAll'))return;
- for(const id of ['file','test','pg','range'])$(id).disabled=!!batch;
+ for(const id of ['file','test','pg','range','orient','rot'])$(id).disabled=!!batch;
  const hasSrc=!!(doc||printFiles.length);
  $('pages').hidden=!hasSrc||totalPages<1;
+ $('navRow').hidden=!hasSrc||totalPages<1;
  $('rangeWrap').hidden=!hasSrc||totalPages<2;
  $('goAll').hidden=!hasSrc;
  $('stop').hidden=!batch;
+ $('prev').disabled=$('next').disabled=true;
  if(hasSrc){
-  const list=parseRange($('range').value,totalPages);
+  const list=parseRange($('range').value,totalPages),n=curPage();
+  $('navInfo').textContent='第 '+n+' / '+totalPages+' 页';
+  $('prev').disabled=busy||!rendered||!ok||n<=1;
+  $('next').disabled=busy||!rendered||!ok||n>=totalPages;
   $('goAll').textContent=list?('批量打印（'+list.length+' 页）'):'页码范围有误';
   $('goAll').disabled=busy||!rendered||!ok||!list||!printerReady();
  }
@@ -323,13 +343,17 @@ function updatePrintUI(){
 }
 function test(){
  if(batch)return;
- ++ver;clear();doc=null;printFiles=[];totalPages=0;$('file').value='';$('pages').hidden=true;$('range').value='';
- ctx.strokeStyle='#111';ctx.lineWidth=5;ctx.strokeRect(150,150,2180,3208);
- ctx.font='bold 124px sans-serif';ctx.fillText('ESP32-PrintBridge【导演BINGO】',260,560);
- ctx.font='84px sans-serif';ctx.fillText('局域网打印测试   /   A4',260,790);
- ctx.font='52px monospace';ctx.fillText(new Date().toLocaleString(),260,962);
- for(let i=0;i<8;i++){ctx.fillStyle='rgb('+[i*32,i*32,i*32].join(',')+')';ctx.fillRect(260+i*240,1230,228,210)}
- for(let i=0;i<24;i++){ctx.fillStyle='#111';ctx.fillRect(260,1700+i*50,1920,i+1)}
+ ++ver;clear();doc=null;printFiles=[];totalPages=0;$('file').value='';$('pages').hidden=true;$('navRow').hidden=true;$('range').value='';
+ const {W,H}=dims(),tmp=document.createElement('canvas');tmp.width=W;tmp.height=H;
+ const c=tmp.getContext('2d',{willReadFrequently:true});
+ c.fillStyle='white';c.fillRect(0,0,W,H);c.fillStyle='#111';
+ c.strokeStyle='#111';c.lineWidth=5;c.strokeRect(W*0.06,H*0.043,W*0.879,H*0.915);
+ c.font='bold '+Math.round(W*0.05)+'px sans-serif';c.fillText('ESP32-PrintBridge【导演BINGO】',W*0.105,H*0.16);
+ c.font=Math.round(W*0.034)+'px sans-serif';c.fillText('局域网打印测试   /   A4 '+(orient==='l'?'横向':'纵向'),W*0.105,H*0.225);
+ c.font=Math.round(W*0.021)+'px monospace';c.fillText(new Date().toLocaleString(),W*0.105,H*0.274);
+ for(let i=0;i<8;i++){c.fillStyle='rgb('+[i*32,i*32,i*32].join(',')+')';c.fillRect(W*(0.105+i*0.097),H*0.351,W*0.092,H*0.06)}
+ for(let i=0;i<24;i++){c.fillStyle='#111';c.fillRect(W*0.105,H*0.485+i*H*0.0143,W*0.774,i+1)}
+ clear();ctx.drawImage(rotateCanvas(tmp,rot),0,0);
  rendered=true;updatePrintUI();say('测试页已准备好，点击“打印当前页”才会发送。')
 }
 async function ensurePdf(f){
@@ -337,17 +361,19 @@ async function ensurePdf(f){
  return await lib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false,useSystemFonts:true}).promise;
 }
 async function renderPage(n){
- const tmp=document.createElement('canvas');tmp.width=2480;tmp.height=3508;const c=tmp.getContext('2d');
- c.fillStyle='#fff';c.fillRect(0,0,2480,3508);
+ const {W,H}=dims(),m=120;
+ const tmp=document.createElement('canvas');tmp.width=W;tmp.height=H;
+ const c=tmp.getContext('2d',{willReadFrequently:true});
+ c.fillStyle='#fff';c.fillRect(0,0,W,H);
  if(doc){
   const p=await doc.getPage(n),v=p.getViewport({scale:1});
-  const view=p.getViewport({scale:Math.min(2240/v.width,3268/v.height)});
-  await p.render({canvasContext:c,viewport:view,transform:[1,0,0,1,(2480-view.width)/2,(3508-view.height)/2]}).promise;
+  const view=p.getViewport({scale:Math.min((W-2*m)/v.width,(H-2*m)/v.height)});
+  await p.render({canvasContext:c,viewport:view,transform:[1,0,0,1,(W-view.width)/2,(H-view.height)/2]}).promise;
  }else{
-  const im=await createImageBitmap(printFiles[n-1]),k=Math.min(2240/im.width,3268/im.height);
-  c.drawImage(im,(2480-im.width*k)/2,(3508-im.height*k)/2,im.width*k,im.height*k);im.close();
+  const im=await createImageBitmap(printFiles[n-1]),k=Math.min((W-2*m)/im.width,(H-2*m)/im.height);
+  c.drawImage(im,(W-im.width*k)/2,(H-im.height*k)/2,im.width*k,im.height*k);im.close();
  }
- return tmp;
+ return rotateCanvas(tmp,rot);
 }
 async function preview(n,quiet){
  n=Math.max(1,Math.min(totalPages,n));
@@ -356,7 +382,7 @@ async function preview(n,quiet){
  try{
   const image=await renderPage(n);
   if(id!==ver)return false;
-  clear();ctx.drawImage(image,0,0);
+  clear();ctx.drawImage(image,0,0);$('pg').value=n;
   rendered=true;if(!quiet)say('第 '+n+' 页已就绪，核对后可打印当前页或批量打印。');
   return true;
  }catch(e){
@@ -367,7 +393,7 @@ async function preview(n,quiet){
 $('file').onchange=async()=>{
  if(batch)return;
  ++ver;const my=ver;
- rendered=false;doc=null;printFiles=[];totalPages=0;$('pages').hidden=true;$('range').value='';
+ rendered=false;doc=null;printFiles=[];totalPages=0;$('pages').hidden=true;$('navRow').hidden=true;$('range').value='';
  updatePrintUI();
  const fs=Array.from($('file').files||[]);
  if(!fs.length){say('未选择文件，当前为测试页。');return}
@@ -388,16 +414,21 @@ $('file').onchange=async()=>{
   if(await preview(1,true))say('已载入 '+totalPages+' 页，可预览当前页，或填写页码范围后批量打印。');
  }catch(e){
   if(my!==ver)return;
-  doc=null;printFiles=[];totalPages=0;$('pages').hidden=true;updatePrintUI();
+  doc=null;printFiles=[];totalPages=0;$('pages').hidden=true;$('navRow').hidden=true;updatePrintUI();
   say('无法预览：'+(e.message||e)+'。可继续使用测试页或改用 JPG/PNG。');
  }
 };
-$('pg').onchange=()=>{if(batch)return;const n=Math.max(1,Math.min(totalPages||1,Number($('pg').value)||1));$('pg').value=n;preview(n,false)};
+$('pg').onchange=()=>{if(batch)return;const n=curPage();$('pg').value=n;preview(n,false)};
+$('prev').onclick=()=>{if(batch||!totalPages)return;const n=Math.max(1,curPage()-1);$('pg').value=n;preview(n,false)};
+$('next').onclick=()=>{if(batch||!totalPages)return;const n=Math.min(totalPages,curPage()+1);$('pg').value=n;preview(n,false)};
+const refreshView=()=>{if(batch)return;if(doc||printFiles.length)preview(curPage(),true);else test()};
+$('orient').onchange=refreshView;
+$('rot').onchange=refreshView;
 $('range').oninput=updatePrintUI;
 function urf(){
  // Apple URF (UNIRAST\0) for HP1010 FastRaster: A4 300dpi grayscale, PackBits.
  // The board re-encodes this into FastRaster/DeltaPlus; never send ZjStream to 1010.
- const W=2480,H=3508,head=new Uint8Array(44);
+ const W=can.width,H=can.height,head=new Uint8Array(44);
  head.set([85,78,73,82,65,83,84,0],0);
  head[11]=1;
  const u32=(o,v)=>{head[o]=v>>>24;head[o+1]=v>>>16&255;head[o+2]=v>>>8&255;head[o+3]=v&255};
@@ -423,7 +454,7 @@ function urf(){
  const bayer=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
  const build=bits=>{
   head[12]=bits;head[13]=0;
-  const chunks=[head.slice()],row=new Uint8Array(bits===8?W:W/8);
+  const chunks=[head.slice()],row=new Uint8Array(bits===8?W:Math.ceil(W/8));
   let total=head.length;
   for(let y=0;y<H;y+=32){
    const rows=Math.min(32,H-y),px=ctx.getImageData(0,y,W,rows).data;
@@ -449,13 +480,22 @@ function urf(){
  const res=build(8)||build(1);
  return res?new Blob(res.chunks):null;
 }
+function portraitCanvas(){
+ if(can.width===2480&&can.height===3508)return can;
+ const t=document.createElement('canvas');t.width=2480;t.height=3508;
+ const c=t.getContext('2d',{willReadFrequently:true});c.fillStyle='#fff';c.fillRect(0,0,2480,3508);
+ const k=Math.min(2240/can.width,3268/can.height);
+ c.drawImage(can,(2480-can.width*k)/2,(3508-can.height*k)/2,can.width*k,can.height*k);
+ return t;
+}
 function raster(){
  if(lastReport&&lastReport.driver==='hp1010'){
   const u=urf();if(u)return u;
  }
+ const s=portraitCanvas(),sctx=s.getContext('2d',{willReadFrequently:true});
  const bits=new Uint8Array(620*7016),m=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
  for(let y=0;y<3508;y+=32){
- const rows=Math.min(32,3508-y),px=ctx.getImageData(0,y,2480,rows).data;
+ const rows=Math.min(32,3508-y),px=sctx.getImageData(0,y,2480,rows).data;
  for(let r=0;r<rows;r++)for(let i=0;i<2480;i++){
  let j=(r*2480+i)*4,v=(77*px[j]+150*px[j+1]+29*px[j+2])>>8;
  if(v>=248)continue;

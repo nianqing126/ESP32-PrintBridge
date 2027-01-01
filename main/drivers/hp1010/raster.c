@@ -42,7 +42,7 @@ typedef struct {
     int pos;
     U *band;                /* FR_BAND_HEIGHT * stride 1bpp */
     U *comp;                /* 2 * FR_BAND_HEIGHT * stride compression scratch */
-    U lines[2][624],cache[4][624],in[2481*3+6],head[1796];
+    U lines[2][880],cache[4][880],in[2481*3+6],head[1796];
     int band_row,y,width,height,stride;
     bool failed;
 } Page;
@@ -100,8 +100,8 @@ static void start_job(Page *p){
     out(p,VUExtn3,sizeof VUExtn3);
     out(p,OpenDataSource,sizeof OpenDataSource);
 }
-static void start_page(Page *p){
-    const U orient[]={0xC0,0x00,0xF8,0x28};
+static void start_page(Page *p,int orientation){
+    const U orient[]={0xC0,(U)orientation,0xF8,0x28}; /* 0=portrait, 1=landscape */
     const U media[]={0xC0,0x02,0xF8,0x25}; /* A4 */
     p->band_row=0;p->y=0;
     out(p,orient,sizeof orient);
@@ -120,13 +120,18 @@ static bool page(Page *p,void *ctx,Reader read,bool apple){
     unsigned w=get(h+(apple?12:372)),r=get(h+(apple?16:376)),dpi=get(h+(apple?20:276));
     unsigned bits=apple?h[0]:get(h+388),cs=apple?h[1]:get(h+400);
     bool ink=!apple&&cs==3;
-    if(dpi!=300||w<2479||w>2482||r<3506||r>3509)return false;
+    bool portrait=w>=2479&&w<=2482&&r>=3506&&r<=3509;
+    bool landscape=w>=3507&&w<=3510&&r>=2479&&r<=2482;
+    if(dpi!=300||(!portrait&&!landscape))return false;
     if(!apple&&(get(h+280)!=dpi||get(h+396)||get(h+392)!=(w*bits+7)/8||get(h+384)!=(bits==1?1:8)))return false;
     if(bits==24){if(cs!=1&&(apple||cs!=19))return false;}
     else if((bits!=8&&bits!=1)||(cs!=0&&cs!=4&&!ink&&(apple||cs!=18)))return false;
     int unit=(bits+7)/8,bytes=(w*bits+7)/8;
-    p->width=4960;p->height=7016;p->stride=624;
-    start_page(p);
+    p->width=landscape?7016:4960;
+    p->height=landscape?4960:7016;
+    p->stride=landscape?880:624;
+    int eff=p->width/8;
+    start_page(p,landscape?1:0);
     static const U d[]={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
     for(unsigned y=0;y<r;){
         U rep;
@@ -146,12 +151,12 @@ static bool page(Page *p,void *ctx,Reader read,bool apple){
             int phase=p->y&3;
             U *out_row=p->lines[p->y&1],*row=p->cache[phase];
             if(!(cached&(1u<<phase))){
-                memset(row,0,624);
+                memset(row,0,p->stride);
                 int t0=8+16*d[phase*4],t1=8+16*d[phase*4+1];
                 int t2=8+16*d[phase*4+2],t3=8+16*d[phase*4+3];
                 if(bits==8){
                     if(w<2480)p->in[w]=ink?0:255;
-                    for(int i=0;i<620;i++){
+                    for(int i=0;i<eff;i++){
                         U *v=p->in+4*i;
                         int a=v[0],b=v[1],c=v[2],e=v[3];
                         if(ink){a=255-a;b=255-b;c=255-c;e=255-e;}
@@ -159,7 +164,7 @@ static bool page(Page *p,void *ctx,Reader read,bool apple){
                                ((c<t0)<<3)|((c<t1)<<2)|((e<t2)<<1)|(e<t3);
                     }
                 }else{
-                    for(unsigned x=0;x<w&&x<2480;x++){
+                    for(unsigned x=0;x<w;x++){
                         U *v=p->in+(bits==1?x/8:x*unit);
                         int g=bits==1?((*v&(128>>(x%8)))?255:0):(77*v[0]+150*v[1]+29*v[2])>>8;
                         if(ink)g=255-g;
@@ -169,11 +174,11 @@ static bool page(Page *p,void *ctx,Reader read,bool apple){
                 }
                 cached|=1u<<phase;
             }
-            memcpy(out_row,row,624);
+            memcpy(out_row,row,p->stride);
             line(p);
         }
     }
-    while(p->y<p->height&&!p->failed){memset(p->lines[p->y&1],0,624);line(p);}
+    while(p->y<p->height&&!p->failed){memset(p->lines[p->y&1],0,p->stride);line(p);}
     /* HPLIP/macOS always emit full 128-row bands; pad the tail with white. */
     if(p->band_row>0){
         memset(p->band+(size_t)p->band_row*p->stride,0,
@@ -194,8 +199,8 @@ int raster_hp1010(void *ctx,Reader read,bool (*emit)(U*,size_t)){
     U *buf=LARGE(CAP);if(!buf)return -2;
     int pages=0;
     Page *p=calloc(1,sizeof(Page));if(!p){free(buf);return -2;}
-    p->buf=buf;p->pos=0;p->band=LARGE(FR_BAND_HEIGHT*624);
-    p->comp=LARGE(2*FR_BAND_HEIGHT*624);
+    p->buf=buf;p->pos=0;p->band=LARGE(FR_BAND_HEIGHT*880);
+    p->comp=LARGE(2*FR_BAND_HEIGHT*880);
     if(!p->band||!p->comp){free(p->band);free(p->comp);free(p);free(buf);return -2;}
     start_job(p);
     for(int i=0;;i++){
