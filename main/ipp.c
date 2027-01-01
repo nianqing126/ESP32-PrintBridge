@@ -247,7 +247,7 @@ static void attrs(Conn *c){
  add(c,0x32,"printer-resolution-supported",dpi,9);add(c,0x32,"printer-resolution-default",dpi,9);
  K("sides-supported","one-sided");K("sides-default","one-sided");
  K("print-color-mode-supported","monochrome");K("print-color-mode-default","monochrome");
- E("print-quality-supported",3);E("","",4);E("","",5);E("print-quality-default",4);
+ E("print-quality-supported",3);num(c,0x23,"",4);num(c,0x23,"",5);E("print-quality-default",4);
  U dark_range[]={0,0,0,1,0,0,0,100};
  add(c,0x2B,"print-darkness-supported",dark_range,8);I("print-darkness-default",0);
  I("copies-default",1);add(c,0x33,"copies-supported","\0\0\0\1\0\0\0\1",8);
