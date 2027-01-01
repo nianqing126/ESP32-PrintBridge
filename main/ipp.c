@@ -54,7 +54,7 @@ static atomic_flag lock=ATOMIC_FLAG_INIT;
 #ifdef ESP_PLATFORM
 bool maintenance_begin(void){
  if(atomic_flag_test_and_set(&lock))return false;
- if(js==3&&now()-created>120){js=8;done=now();busy=false;}
+ if(js==3&&now()-created>20){js=8;done=now();busy=false;}
  int mode=status();
  if(busy||mode==3||mode==1){atomic_flag_clear(&lock);return false;}
  return true;
@@ -230,7 +230,7 @@ static void attrs(Conn *c){
  B("printer-is-accepting-jobs",ready()||active);
  I("printer-up-time",now());I("printer-config-change-time",1);I("printer-state-change-time",done);
  I("queued-job-count",active);B("color-supported",0);B("multiple-document-jobs-supported",0);
- I("multiple-operation-time-out",120);K("multiple-operation-time-out-action","abort-job");
+ I("multiple-operation-time-out",20);K("multiple-operation-time-out-action","abort-job");
  S(0x49,"document-format-default","application/octet-stream");
  S(0x49,"document-format-supported","image/urf");S(0x49,"","image/pwg-raster");S(0x49,"","application/octet-stream");
  K("compression-supported","none");K("urf-supported","W8");K("","RS300");K("","DM1");K("","IS1");K("","OB9");
@@ -267,7 +267,7 @@ static void job(Conn *c){
 }
 static int handle(Conn *c){
  int op=c->op;
- if(js==3&&now()-created>120){js=8;done=now();busy=false;}
+ if(js==3&&now()-created>20){js=8;done=now();busy=false;}
  if(op==11){attrs(c);return 0;}
  if(op==10){if(busy)job(c);return 0;}
  if(op==8||op==9||op==6){
@@ -304,6 +304,16 @@ static int handle(Conn *c){
  if(js!=7)js=result>0?9:8;
  done=now();busy=false;job(c);
  return js==7?0x508:result<0?(result==-1?0x411:0x504):0;
+}
+// Reset per-request fields while keeping any unread bytes already in c->in.
+// Without this, TCP-coalesced IPP requests (e.g. Create-Job + Send-Document
+// arriving in one recv) would be dropped when the connection closes.
+static void reset_conn(Conn *c){
+ int fd=c->fd,at=c->at,end=c->end;
+ c->len=0;c->used=0;c->wait_us=0;c->first=false;c->eof=false;c->reuse=false;
+ c->chunk=false;c->pos=0;c->op=0;c->id=0;c->copies=1;
+ *c->uri=*c->web=*c->fmt=*c->media=*c->sides=*c->compression=0;
+ c->fd=fd;c->at=at;c->end=end;
 }
 static void serve(Conn *c,bool again){
  char s[1024];
@@ -343,7 +353,10 @@ static void serve(Conn *c,bool again){
  if(!rc&&again&&c->chunk&&!c->eof&&!c->len){
   U extra;if(body(c,&extra,1)!=0)again=false;
  }
- c->reuse=again&&!rc&&!c->len&&(!c->chunk||c->eof)&&c->at==c->end&&
+ // Keep the connection alive even if recv() already buffered the next IPP
+ // request (c->at < c->end); dropping it loses Send-Document and leaves
+ // busy=true / js=3 until the client cancels the job.
+ c->reuse=again&&!rc&&!c->len&&(!c->chunk||c->eof)&&
           (c->op==2||c->op==5||c->op==6);
  int n=snprintf(s,sizeof s,"HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\nContent-Length: %d\r\nConnection: %s\r\n\r\n",c->pos,c->reuse?"keep-alive":"close");
  if(!sendall(c->fd,s,n)||!sendall(c->fd,c->out,c->pos)){c->reuse=false;return;}
@@ -371,13 +384,16 @@ static void worker(void *arg){
   setsockopt(sock,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof tv);
   Conn *c=calloc(1,sizeof *c);
   if(c){
-   for(int requests=0;requests<4;requests++){
-    memset(c,0,sizeof *c);c->fd=sock;
-    serve(c,requests<3);
+   c->fd=sock;
+   for(int requests=0;requests<8;requests++){
+    reset_conn(c);
+    serve(c,requests<7);
     if(!c->reuse)break;
-    fd_set ready_set;FD_ZERO(&ready_set);FD_SET(sock,&ready_set);
-    struct timeval wait={.tv_sec=2};
-    if(select(sock+1,&ready_set,NULL,NULL,&wait)<=0)break;
+    if(c->at==c->end){
+     fd_set ready_set;FD_ZERO(&ready_set);FD_SET(sock,&ready_set);
+     struct timeval wait={.tv_sec=10};
+     if(select(sock+1,&ready_set,NULL,NULL,&wait)<=0)break;
+    }
    }
    free(c);
   }
