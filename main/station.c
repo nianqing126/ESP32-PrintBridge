@@ -10,6 +10,7 @@
 #include "lwip/sockets.h"
 #include "esp_timer.h"
 #include "diagnostics.h"
+#include "print_options.h"
 extern unsigned web_submit(uint8_t*,size_t);
 extern int status(void),jobs(void);
 extern void start_printer(void);
@@ -158,6 +159,42 @@ static esp_err_t handler(httpd_req_t *r){
   cJSON_AddStringToObject(o,"key",d?d->key:"");
   return json_reply(r,o);
  }
+ if(!strcmp(r->uri,"/opts")){
+  char body[512]={0};
+  if(r->content_len>=sizeof body)return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"size");
+  size_t n=r->content_len;
+  for(size_t k=0;k<n;){
+   int x=httpd_req_recv(r,body+k,n-k);
+   if(x<=0)return ESP_FAIL;
+   k+=x;
+  }
+  bool ok=false;
+  if(!strcmp(body,"reset")){print_opts_reset();ok=true;}
+  else{
+   cJSON *o=cJSON_Parse(body);
+   if(o){
+    PrintOpts p=*print_opts_get();cJSON *v;
+    if((v=cJSON_GetObjectItem(o,"density"))&&cJSON_IsNumber(v))p.density=(uint8_t)v->valueint;
+    if((v=cJSON_GetObjectItem(o,"econo")))p.econo=(cJSON_IsTrue(v)||(cJSON_IsNumber(v)&&v->valuedouble!=0))?1:0;
+    if((v=cJSON_GetObjectItem(o,"ret"))&&cJSON_IsNumber(v))p.ret=(int8_t)v->valueint;
+    if((v=cJSON_GetObjectItem(o,"contrast"))&&cJSON_IsNumber(v))p.contrast=(int8_t)v->valueint;
+    if((v=cJSON_GetObjectItem(o,"brightness"))&&cJSON_IsNumber(v))p.brightness=(int8_t)v->valueint;
+    if((v=cJSON_GetObjectItem(o,"halftone"))&&cJSON_IsNumber(v))p.halftone=(uint8_t)v->valueint;
+    ok=print_opts_set(&p);
+    cJSON_Delete(o);
+   }
+  }
+  const PrintOpts *p=print_opts_get();
+  cJSON *res=cJSON_CreateObject();
+  cJSON_AddBoolToObject(res,"ok",ok);
+  cJSON_AddNumberToObject(res,"density",p->density);
+  cJSON_AddBoolToObject(res,"econo",p->econo);
+  cJSON_AddNumberToObject(res,"ret",p->ret);
+  cJSON_AddNumberToObject(res,"contrast",p->contrast);
+  cJSON_AddNumberToObject(res,"brightness",p->brightness);
+  cJSON_AddNumberToObject(res,"halftone",p->halftone);
+  return json_reply(r,res);
+ }
  if(!strcmp(r->uri,"/state"))return report(r,from_ap(r));
  if(!strcmp(r->uri,"/scan")){
   if(!from_ap(r))return httpd_resp_send_err(r,HTTPD_403_FORBIDDEN,"AP required");
@@ -227,7 +264,7 @@ void app_main(void){
  ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT,ESP_EVENT_ANY_ID,event,NULL));
  ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT,IP_EVENT_STA_GOT_IP,event,NULL));
  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
- credentials();extern void hp_init(void);hp_init();
+ credentials();print_opts_load();extern void hp_init(void);hp_init();
  recover_wifi_on_boot();
  auto_init();
  auto_worker=xTaskCreate(auto_loop,"auto",8192,NULL,2,NULL)==pdPASS;
@@ -242,7 +279,7 @@ void app_main(void){
  ESP_ERROR_CHECK(xTaskCreate(connect_loop,"join",4096,NULL,2,NULL)==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
  httpd_config_t h=HTTPD_DEFAULT_CONFIG();h.stack_size=16384;h.max_uri_handlers=16;h.lru_purge_enable=true;h.recv_wait_timeout=15;h.uri_match_fn=httpd_uri_match_wildcard;
  httpd_handle_t server;ESP_ERROR_CHECK(httpd_start(&server,&h));
- const char *urls[]={"/","/pdf.mjs","/worker.mjs","/wifi","/state","/print","/scan","/runtime","/update","/driver","/ota_online","/driver_cancel"};
+ const char *urls[]={"/","/pdf.mjs","/worker.mjs","/wifi","/state","/print","/scan","/runtime","/update","/driver","/ota_online","/driver_cancel","/opts"};
  for(int i=0;i<sizeof urls/sizeof urls[0];i++){
   httpd_uri_t route={.uri=urls[i],.method=i<3?HTTP_GET:HTTP_POST,.handler=handler};
   ESP_ERROR_CHECK(httpd_register_uri_handler(server,&route));

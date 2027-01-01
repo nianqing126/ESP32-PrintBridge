@@ -45,6 +45,8 @@ label.chk span{flex:1}
 #supportBox p{font-size:15px;line-height:1.6}
 #supportBox img{display:block;width:min(100%,290px,47vh);height:auto;aspect-ratio:1;margin:14px auto 8px;border-radius:12px}
 #supportClose{margin:14px 0 0;background:#edf2f4;color:#153949}
+#optsSec input[type=range]{padding:0;border:0;accent-color:#007a60;margin:4px 0 0}
+#optsSec label{font-size:14px;color:#546776}
 </style>
 <small>ESP32-S3　 /　局域网打印 · V{{PROJECT_VER}} · 正式版</small><h1>PrintBridge <small> / 局域网打印</small></h1>
 <section id="login"><h3>连接打印机</h3><input id="key" type="password" autocomplete="off" placeholder="输入打印访问码"><button id="enter">进入</button><span id="err"></span><small class="hint">输对一次后，本设备会自动记住访问码。</small></section>
@@ -61,10 +63,21 @@ label.chk span{flex:1}
 <div class="row3"><label>内容旋转（纸张固定 A4 纵向）<select id="rot"><option value="0">不旋转</option><option value="90">顺时针 90°</option><option value="180">180°</option><option value="270">逆时针 90°</option></select></label></div>
 <div id="pages" hidden><span>第 <input type="number" id="pg" value="1" min="1"> / <span id="total"></span> 页</span><span id="rangeWrap"> · 范围 <input id="range" placeholder="留空=全部，如 1-3,5" autocapitalize="off" autocorrect="off" spellcheck="false"></span></div>
 <button id="test">预览测试页</button>
-<canvas id="paper" width="2480" height="3508"></canvas>
+<canvas id="paper" width="2480" height="3508"></canvas><canvas id="src" width="2480" height="3508" hidden></canvas>
 <div class="row navRow" id="navRow" hidden><button id="prev" class="nav">上一页</button><span id="navInfo"></span><button id="next" class="nav">下一页</button></div>
 <div class="row2"><button disabled id="go">打印当前页</button><button disabled id="goAll" hidden>批量打印</button></div>
 <button id="stop" hidden>停止后续页面</button><div id="msg" role="status"></div></section>
+<section id="optsSec"><h3>打印参数（全局生效）</h3>
+<small>保存后对网页文件打印与手机 AirPrint 均生效，重启保留；手机若自带浓度/质量设置，以手机本次设置为准。仅 HP LaserJet 1010 适用。</small>
+<div class="row3"><label>打印浓度<select id="oDensity"><option value="1">1 最淡</option><option value="2">2 较淡</option><option value="3">3 默认</option><option value="4">4 较浓</option><option value="5">5 最浓</option></select></label>
+<label>省墨模式<select id="oEconomo"><option value="0">关闭</option><option value="1">开启（省约 50% 碳粉）</option></select></label></div>
+<div class="row3"><label>REt 边缘增强<select id="oRet"><option value="-1">不修改（默认）</option><option value="0">OFF</option><option value="1">LIGHT</option><option value="2">MEDIUM</option><option value="3">DARK</option></select></label>
+<label>网点模式<select id="oHalf"><option value="0">4×4 有序抖动（默认）</option><option value="1">8×8 聚点（照片更平滑）</option><option value="2">纯阈值（文字更锐利）</option></select></label></div>
+<div class="row3"><label>对比度：<span id="oContrastVal">0</span><input type="range" id="oContrast" min="-100" max="100" step="5" value="0"></label>
+<label>亮度：<span id="oBrightVal">0</span><input type="range" id="oBright" min="-100" max="100" step="5" value="0"></label></div>
+<div class="row2"><button id="optsSave">保存参数</button><button id="optsReset">恢复默认</button></div>
+<small id="optsMsg" role="status">对比度与亮度在预览中同步显示；网点效果以实际打印为准。</small>
+</section>
 <section><details><summary>设备识别与启动诊断</summary>
 <b id="device"></b><p id="stage"></p>
 <dl><dt>USB ID</dt><dd id="usb"></dd><dt>1284 标识</dt><dd id="id1284"></dd><dt>打印语言</dt><dd id="commands"></dd><dt>协议族</dt><dd id="proto"></dd><dt>适配状态</dt><dd id="support"></dd></dl>
@@ -121,7 +134,15 @@ label.chk span{flex:1}
 /*ENCODER*/
 /*PLUGIN*/
 const $=id=>document.getElementById(id),say=s=>$('msg').textContent=s;
-let key='',loggedIn=false,ok=false,busy=false,rendered=false,doc=null,ver=0,apname='PrintBridge-Setup';
+let key='',loggedIn=false,ok=false,busy=false,rendered=false,doc=null,ver=0,apname='PrintBridge-Setup',optsDirty=false;
+function updateOptLabels(){$('oContrastVal').textContent=$('oContrast').value;$('oBrightVal').textContent=$('oBright').value}
+function applyOpts(o){
+ if(!o)return;
+ $('oDensity').value=o.density;$('oEconomo').value=o.econo?'1':'0';
+ $('oRet').value=o.ret;$('oHalf').value=o.halftone;
+ $('oContrast').value=o.contrast;$('oBright').value=o.brightness;updateOptLabels();
+}
+function readOpts(){return JSON.stringify({density:Number($('oDensity').value),econo:Number($('oEconomo').value),ret:Number($('oRet').value),halftone:Number($('oHalf').value),contrast:Number($('oContrast').value),brightness:Number($('oBright').value)})}
 /*PANEL*/
 const supportBox=$('supportBox');
 $('supportOpen').onclick=()=>{
@@ -175,6 +196,7 @@ async function state(){
   const sec=ms=>(ms/1000).toFixed(2)+' 秒';
   $('count').textContent+=' · 上次系统打印：等数据 '+sec(v.net_ms)+'，转换 '+sec(v.convert_ms)+'，USB '+sec(v.usb_ms);
  }
+ if(v.printOpts&&!optsDirty)applyOpts(v.printOpts);
  if(!connecting)reportWifi(v);
  if(v.wifiRecovered)$('note').textContent='新网络连接失败，已恢复上一次可用的 Wi-Fi。';
  }catch(e){
@@ -290,6 +312,7 @@ $('save').onclick=async()=>{
 };
 
 const can=$('paper'),ctx=can.getContext('2d',{willReadFrequently:true});
+const src=$('src'),sctx=src.getContext('2d',{willReadFrequently:true});
 let printFiles=[],totalPages=0,batch=null,rot=0;
 const W=2480,H=3508;
 function contentDims(){return rot===90||rot===270?{W:H,H:W}:{W,H}}
@@ -300,7 +323,16 @@ function compose(src,deg){
  c.translate(W/2,H/2);c.rotate(deg*Math.PI/180);c.drawImage(src,-src.width/2,-src.height/2);
  return dst;
 }
-function clear(){ctx.fillStyle='white';ctx.fillRect(0,0,W,H);ctx.fillStyle='#111'}
+function clear(){sctx.fillStyle='white';sctx.fillRect(0,0,W,H);sctx.fillStyle='#111';ctx.fillStyle='white';ctx.fillRect(0,0,W,H);ctx.fillStyle='#111'}
+function shadeGray(v){const c=100+Number($('oContrast').value),b=Math.trunc(Number($('oBright').value)*4/5);const g=Math.trunc((v-128)*c/100)+128+b;return g<0?0:g>255?255:g}
+function showPreview(){
+ ctx.fillStyle='white';ctx.fillRect(0,0,W,H);ctx.drawImage(src,0,0);
+ const c=Number($('oContrast').value),b=Number($('oBright').value);
+ if(!c&&!b)return;
+ const img=ctx.getImageData(0,0,W,H),d=img.data;
+ for(let i=0;i<d.length;i+=4){d[i]=shadeGray(d[i]);d[i+1]=shadeGray(d[i+1]);d[i+2]=shadeGray(d[i+2])}
+ ctx.putImageData(img,0,0);
+}
 function curPage(){return Math.max(1,Math.min(totalPages||1,Number($('pg').value)||1))}
 function sleep(ms){return new Promise(r=>setTimeout(r,ms))}
 function isPdf(f){return !!f&&(f.type==='application/pdf'||/\.pdf$/i.test(f.name))}
@@ -353,7 +385,7 @@ function test(){
  c.font=Math.round(cw*0.021)+'px monospace';c.fillText(new Date().toLocaleString(),cw*0.105,ch*0.274);
  for(let i=0;i<8;i++){c.fillStyle='rgb('+[i*32,i*32,i*32].join(',')+')';c.fillRect(cw*(0.105+i*0.097),ch*0.351,cw*0.092,ch*0.06)}
  for(let i=0;i<24;i++){c.fillStyle='#111';c.fillRect(cw*0.105,ch*0.485+i*ch*0.0143,cw*0.774,i+1)}
- clear();ctx.drawImage(compose(tmp,rot),0,0);
+ clear();sctx.drawImage(compose(tmp,rot),0,0);showPreview();
  rendered=true;updatePrintUI();say('测试页已准备好，点击“打印当前页”才会发送。')
 }
 async function ensurePdf(f){
@@ -382,7 +414,7 @@ async function preview(n,quiet){
  try{
   const image=await renderPage(n);
   if(id!==ver)return false;
-  clear();ctx.drawImage(image,0,0);$('pg').value=n;
+  clear();sctx.drawImage(image,0,0);showPreview();$('pg').value=n;
   rendered=true;if(!quiet)say('第 '+n+' 页已就绪，核对后可打印当前页或批量打印。');
   return true;
  }catch(e){
@@ -431,6 +463,23 @@ const refreshView=()=>{
 };
 $('rot').onchange=refreshView;
 $('range').oninput=updatePrintUI;
+for(const id of ['oDensity','oEconomo','oRet','oHalf','oContrast','oBright']){
+ $(id).onchange=()=>{optsDirty=true;updateOptLabels()};
+ if(id==='oContrast'||id==='oBright')$(id).oninput=updateOptLabels;
+}
+async function saveOpts(payload){
+ if(busy){$('optsMsg').textContent='请等当前打印完成后再修改参数';return}
+ try{
+  const r=JSON.parse(await api('opts',payload));
+  if(!r.ok)throw Error('参数超出范围');
+  optsDirty=false;applyOpts(r);
+  $('optsMsg').textContent='已保存，网页与手机打印均生效。';
+  if(doc||printFiles.length)preview(curPage(),true).then(()=>say('打印参数已保存并更新预览。'));
+  else{test();say('打印参数已保存并更新测试页预览。')}
+ }catch(e){$('optsMsg').textContent='保存失败：'+(e.message||e)}
+}
+$('optsSave').onclick=()=>saveOpts(readOpts());
+$('optsReset').onclick=()=>saveOpts('reset');
 function urf(){
  // Apple URF (UNIRAST\0) for HP1010 FastRaster: A4 300dpi grayscale, PackBits.
  // The board re-encodes this into FastRaster/DeltaPlus; never send ZjStream to 1010.
@@ -463,7 +512,7 @@ function urf(){
   const chunks=[head.slice()],row=new Uint8Array(bits===8?W:Math.ceil(W/8));
   let total=head.length;
   for(let y=0;y<H;y+=32){
-   const rows=Math.min(32,H-y),px=ctx.getImageData(0,y,W,rows).data;
+   const rows=Math.min(32,H-y),px=sctx.getImageData(0,y,W,rows).data;
    for(let r=0;r<rows;r++){
     const j0=r*W*4;
     if(bits===8){
@@ -492,7 +541,7 @@ function raster(){
  }
  const bits=new Uint8Array(620*7016),m=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
  for(let y=0;y<3508;y+=32){
- const rows=Math.min(32,3508-y),px=ctx.getImageData(0,y,2480,rows).data;
+ const rows=Math.min(32,3508-y),px=sctx.getImageData(0,y,2480,rows).data;
  for(let r=0;r<rows;r++)for(let i=0;i<2480;i++){
  let j=(r*2480+i)*4,v=(77*px[j]+150*px[j+1]+29*px[j+2])>>8;
  if(v>=248)continue;

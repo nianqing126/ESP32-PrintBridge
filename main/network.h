@@ -1,6 +1,7 @@
 #include "esp_timer.h"
 #include "freertos/semphr.h"
 #include "esp_ota_ops.h"
+#include "print_options.h"
 static volatile bool online,trying,linked;
 static volatile unsigned lost,dhcp_retries;
 static volatile unsigned reason,start_sec;
@@ -256,6 +257,16 @@ static esp_err_t report(httpd_req_t *r,bool hotspot){
   ota_report(diag);
   auto_report(diag);
   cJSON_AddBoolToObject(diag,"portalDns",portal_dns_ok);
+ }
+ {
+  const PrintOpts *o=print_opts_get();
+  cJSON *po=cJSON_AddObjectToObject(res,"printOpts");
+  cJSON_AddNumberToObject(po,"density",o->density);
+  cJSON_AddBoolToObject(po,"econo",o->econo);
+  cJSON_AddNumberToObject(po,"ret",o->ret);
+  cJSON_AddNumberToObject(po,"contrast",o->contrast);
+  cJSON_AddNumberToObject(po,"brightness",o->brightness);
+  cJSON_AddNumberToObject(po,"halftone",o->halftone);
  }
  cJSON_AddNumberToObject(res,"elapsed",seconds()-start_sec);
  cJSON_AddNumberToObject(res,"reason",reason);

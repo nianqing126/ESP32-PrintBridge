@@ -7,6 +7,7 @@
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
+#include "print_options.h"
 #ifdef ESP_PLATFORM
 #include "lwip/sockets.h"
 #include "mdns.h"
@@ -116,7 +117,8 @@ typedef struct {
  int64_t wait_us;
  bool chunk,first,eof,reuse;
  U in[4096],out[6144];
- int pos,op,id,copies;
+ int pos,op,id,copies,darkness,quality;
+ bool has_darkness;
  char uri[96],web[80],fmt[80],media[80],sides[64],compression[32];
 } Conn;
 static bool sendall(int fd,const void *buf,int n){
@@ -183,6 +185,10 @@ static bool parse(Conn *c){
   if(!strcmp(key,"job-id")&&n==4)c->id=number(val);
   if(!strcmp(key,"job-uri")){char *s=strrchr((char*)val,'/');if(s)c->id=atoi(s+1);}
   if(!strcmp(key,"copies")&&n==4)c->copies=number(val);
+  if(!strcmp(key,"print-darkness")&&n==4){
+   int d=number(val);c->darkness=d<-100?-100:d>100?100:d;c->has_darkness=true;
+  }
+  if(!strcmp(key,"print-quality")&&n==4)c->quality=number(val);
 #define FIELD(k,f) if(!strcmp(key,k)){if(n>=sizeof(c->f))return false;memcpy(c->f,val,n+1);}
   FIELD("document-format",fmt)
   FIELD("sides",sides)
@@ -241,7 +247,9 @@ static void attrs(Conn *c){
  add(c,0x32,"printer-resolution-supported",dpi,9);add(c,0x32,"printer-resolution-default",dpi,9);
  K("sides-supported","one-sided");K("sides-default","one-sided");
  K("print-color-mode-supported","monochrome");K("print-color-mode-default","monochrome");
- E("print-quality-supported",4);E("print-quality-default",4);
+ E("print-quality-supported",3);E("","",4);E("","",5);E("print-quality-default",4);
+ U dark_range[]={0,0,0,1,0,0,0,100};
+ add(c,0x2B,"print-darkness-supported",dark_range,8);I("print-darkness-default",0);
  I("copies-default",1);add(c,0x33,"copies-supported","\0\0\0\1\0\0\0\1",8);
  E("finishings-default",3);E("finishings-supported",3);
  E("orientation-requested-supported",3);E("orientation-requested-default",3);
@@ -252,7 +260,7 @@ static void attrs(Conn *c){
  sizecol(c,"media-size-supported",false);sizecol(c,"media-col-default",true);
  sizecol(c,"media-col-ready",true);sizecol(c,"media-col-database",true);
  K("job-creation-attributes-supported","job-name");K("","media");K("","media-col");K("","print-color-mode");
- K("","copies");K("","sides");K("","printer-resolution");K("","print-quality");
+ K("","copies");K("","sides");K("","printer-resolution");K("","print-quality");K("","print-darkness");
  K("job-sheets-default","none");K("job-sheets-supported","none");
  K("which-jobs-supported","not-completed");K("","completed");K("","all");
 }
@@ -289,7 +297,15 @@ static int handle(Conn *c){
  int64_t start=esp_timer_get_time();
  c->wait_us=0;usb_us=0;
 #endif
+ PrintOpts ov=*print_opts_get();
+ if(c->has_darkness){
+  int d=c->darkness<0?(c->darkness*2-50)/100:(c->darkness*2+50)/100;
+  int v=3+d;ov.density=(uint8_t)(v<1?1:v>5?5:v);
+ }
+ if(c->quality==3)ov.econo=1;
+ print_opts_job_begin(&ov);
  int result=raster(c,body,emit);
+ print_opts_job_end();
 #ifdef ESP_PLATFORM
  if(result>0){
   last_net=c->wait_us/1000;last_usb=usb_us/1000;
@@ -312,6 +328,7 @@ static void reset_conn(Conn *c){
  int fd=c->fd,at=c->at,end=c->end;
  c->len=0;c->used=0;c->wait_us=0;c->first=false;c->eof=false;c->reuse=false;
  c->chunk=false;c->pos=0;c->op=0;c->id=0;c->copies=1;
+ c->darkness=0;c->quality=0;c->has_darkness=false;
  *c->uri=*c->web=*c->fmt=*c->media=*c->sides=*c->compression=0;
  c->fd=fd;c->at=at;c->end=end;
 }
